@@ -96,8 +96,20 @@ python verify.py anchors/B20C3F-R-2-bundle.json --anchor anchors/B20C3F-R-2-memo
 
 Change one character of the journal in the bundle and the anchor check fails. In the UI, panel **4 · Real Zcash
 testnet anchor** (key `Z`) prepares such a memo for any segment, and after you paste the txid it shows the
-recorded anchor with both checks (device signature, bundle recomputes the root). The explorer shows that the
-transaction exists and is fully shielded; the memo itself is readable only with the wallet's viewing key.
+recorded anchor with both checks (device signature, bundle recomputes the root).
+
+**Read the memo on-chain yourself.** The explorer shows only that the transaction exists and is fully shielded.
+To see the memo, use the **viewing key of this testnet wallet** (read-only: it cannot spend, and testnet coins
+have no value; we publish it so that the jury can check the anchor, exactly as an owner would hand a key to an
+auditor):
+
+```
+uviewtest1pzwtl84ad7nesfqeers7rrm8uny6z9lcdu5dd9td35wc06yd83z25uz3letq0n2j4xy9vp6960d0lp6n2f3lxfhlz6rav53vasnfssgejaux2n03q8yruvk7k6yc346jdc67k4dj2wqr07pzcnkjawzudxcrwq95lv0g93hzg9cwl9ftse434jxmjmgq2t4ls73zk9fpkyv8aw06yfzhvtcr7zsvxypth904t3pw84ypeg0et8hx4qxujam4qqfufcg53nt2zpktdcuuh3w42ex03h07e4869ehnyrc0cr9cgvflaxjdnz467ej3f5c59n639tkp0e62hwnar9ts0h9qka59z4yr5dr9887t7vcvazwlm8c06rvafkc9sxwcypjzdk0zj8eulxxlzkkw73h7rhrytew6ejfkkved6fvwy42lkwzxgd6mxphzn85m8uncyx0k6878vffjwegejvklw5ysfxdc3c4xyylc5vmmsqrheuf8awg3
+```
+
+In Zkool: *Settings → Database Manager → +* (network **Testnet**) → restart → *New Account → Restore Account*,
+paste the key, birth height `4761800` → sync → tab **Memos** shows `zswarm/1 anchor m=B20C3F s=R-2 …`, the same
+text as `anchors/B20C3F-R-2-memo.txt`.
 
 ## 3. Submitted version
 
@@ -180,8 +192,9 @@ shielded self-send: the explorer shows no addresses, amounts or memo.
 * A device that lies **before** hashing (false sensor data) is out of scope: it needs attested sensors.
 * A UFVK reveals its whole account, so selective audit comes from **segmentation** (one account per segment).
 * Blocks take about 75 s, so real-time control stays local; Zcash carries intents and journal anchors.
-* No secrets are in this repository. The audit bundle in `anchors/` contains the demo mission's R-2 viewing key
-  on purpose: that is what an auditor receives.
+* No secrets are in this repository: no seed phrase, spending key or password. Two viewing keys are published
+  on purpose: the demo mission's R-2 key inside the audit bundle in `anchors/` (what an auditor receives) and the
+  read-only viewing key of the testnet wallet that sent the anchor.
 
 More: `THREAT_MODEL.md` (attacker → defence → what the UI shows), `DEMO_SCRIPT.md` (video guide and narration).
 

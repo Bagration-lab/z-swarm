@@ -13,6 +13,8 @@
   "memo": "zswarm/1 anchor m=B20C3F s=R-2 q=5 n=4 r=a193579011d99d3d8131dce440ba53f1c68ea5526ad90e245f12d27b3d85254e k=d271b8fa9601edeeae52ef5fe3c155c7b4a4fd6c1ceb8563db06883f1d331d6d sig=3251945b40432dbf7f430a830983fae00280798ea6c38c0fa6ee22509b453d7faadaa3c0a3e1308c2abb5adf86a688e4f7e5efad5f4b53624926e1fa42e79f0d",
   "bundle": "anchors/B20C3F-R-2-bundle.json",
   "explorer": "https://testnet.zcashexplorer.app/transactions/bcf3f22be51ef422a0b88d7ab2ad41a2a39d468667d64d1d1832dbf80ae009c8",
-  "recorded_at": "2026-12-19T09:10:48Z"
+  "recorded_at": "2026-12-19T09:10:48Z",
+  "wallet_viewing_key": "uviewtest1pzwtl84ad7nesfqeers7rrm8uny6z9lcdu5dd9td35wc06yd83z25uz3letq0n2j4xy9vp6960d0lp6n2f3lxfhlz6rav53vasnfssgejaux2n03q8yruvk7k6yc346jdc67k4dj2wqr07pzcnkjawzudxcrwq95lv0g93hzg9cwl9ftse434jxmjmgq2t4ls73zk9fpkyv8aw06yfzhvtcr7zsvxypth904t3pw84ypeg0et8hx4qxujam4qqfufcg53nt2zpktdcuuh3w42ex03h07e4869ehnyrc0cr9cgvflaxjdnz467ej3f5c59n639tkp0e62hwnar9ts0h9qka59z4yr5dr9887t7vcvazwlm8c06rvafkc9sxwcypjzdk0zj8eulxxlzkkw73h7rhrytew6ejfkkved6fvwy42lkwzxgd6mxphzn85m8uncyx0k6878vffjwegejvklw5ysfxdc3c4xyylc5vmmsqrheuf8awg3",
+  "wallet_birth_height": 4761832
  }
 ]

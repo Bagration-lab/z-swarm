@@ -130,10 +130,31 @@ python -m uvicorn backend:app --port 8000     # Windows: double-click run_window
 
 * **Scripted 3-minute demo:** press **▶ Play 3-min demo** (`D`); open `http://127.0.0.1:8000/prompter` in a
   second window for the synced narration.
-* **Tests** (server running; they reset the demo): `python smoke_test.py` → 55 checks (memo format, signatures,
-  trial decryption, Merkle, attacks, all three scenes, testnet anchor memo).
+* **Tests** (server running; they reset the demo): `python smoke_test.py` → 60 checks (memo format, signatures,
+  trial decryption, Merkle, attacks, all three scenes, testnet anchor memo and memo check).
 * **Offline verification:** press **Export audit bundle** (`E`), then `python verify.py zswarm-audit-<mission>-R-2.json`
   (exit code 0 = VERIFIED, 2 = TAMPERED / HISTORY_REWRITE). The testnet anchor check is shown above.
+
+### Test it yourself on the real Zcash testnet (about 10 minutes)
+
+The video uses the local adapter; this is how to repeat the real-network part with **your own** wallet:
+
+1. **Wallet.** Install [Zkool](https://github.com/hhanh00/zkool2/releases) → *Settings → Database Manager → +*,
+   network **Testnet** → restart → *New Account* → *Receive* → copy your Unified Address (`utest1…`).
+   Any testnet wallet that can send memos works.
+2. **Test coins.** <https://faucet.testnet.valargroup.dev/> sends 0.125 TAZ in 1–2 minutes (no captcha).
+   During the event fauzec.com reported a different chain height and its drips did not reach our wallet.
+3. **Do something** in Z-Swarm, e.g. Smart Home → segment **R-2** → *Unlock door*, *Lock door*.
+4. Panel **4** → **Prepare anchor memo** (`Z`) → paste your testnet address → **Copy payment link**. It is a
+   ZIP-321 link (`zcash:<your address>?amount=0.001&memo=<base64url>`): paste it into Zkool's *Send → Address*
+   field and Zkool fills in the amount and the memo by itself. Send.
+5. Paste the **txid** → **Save txid**. The header shows `ZCASH TESTNET ✓`, the anchor row shows
+   `live journal matches ✓`, and the explorer link opens your transaction.
+6. **Attack.** Press **Cover-up** (`U`) on R-2: the row turns `live journal REWRITTEN ✕`, **Audit** (`A`) adds
+   `Zcash testnet tx … contradicts the journal`. Copy the memo from your wallet's *Memos* tab into
+   **Check a memo from your wallet** → `HISTORY_REWRITE`. **Restore** (`R`) → `MATCHES` again.
+7. **Offline.** `python verify.py anchors/<mission>-R-2-bundle.json --anchor anchors/<mission>-R-2-memo.txt`
+   (both files are written when you press Prepare).
 
 | Try in the UI | What happens |
 |---|---|
@@ -154,8 +175,10 @@ teleprompter; `verify.py`; the smoke test; the docs.
 
 **Built during the event (commits after `pre-weekend`):**
 * the real Zcash testnet anchor: device-signed text anchor memo, `POST /api/anchor/{rid}` + txid recording
-  (`anchors/testnet_anchors.json`), `GET /api/anchors` with re-verification, UI panel 4 and the header badge,
-  `verify.py --anchor`, 6 new tests; the testnet wallet setup and the transaction above;
+  (`anchors/testnet_anchors.json`), `GET /api/anchors` with re-verification against the saved bundle and the
+  live journal, `POST /api/anchors/check` for a memo pasted from a wallet, a ZIP-321 payment link, UI panel 4,
+  the header badge and an audit line, `verify.py --anchor`, 11 new tests; the testnet wallet setup and the
+  transaction above;
 * `run_windows.bat`, this README in the organizers' template, the demo video.
 
 **My role:** the idea (an aviation-style black box for machines on Zcash), choice of use cases and attacks,
@@ -207,7 +230,7 @@ index.html           UI: observer / owner views, memo anatomy, audit, attacks, t
 director.js          the scripted 3-minute video (actions + narration on one timeline)
 prompter.html        teleprompter window synced with the director
 scene3d.js · scene_kit.js · scene_home.js · scene_warehouse.js · scene_greenhouse.js     3D stage and worlds
-smoke_test.py        55 end-to-end checks
+smoke_test.py        60 end-to-end checks
 anchors/             the testnet anchor: memo, audit bundle, txid record
 run_windows.bat      install + start on Windows
 ```

@@ -95,6 +95,9 @@
     #anchorBox a { color: var(--cyan); }
     #anchorBox textarea, #anchorBox input { width: 100%; box-sizing: border-box; background: #0b1222; color: var(--text, #e5edf9); border: 1px solid var(--line2); border-radius: 7px; font: 10.5px var(--mono); padding: 5px 7px; margin: 5px 0 4px; }
     #anchorBox textarea { height: 64px; resize: none; }
+    #anchorBox summary { cursor: pointer; color: var(--cyan); padding: 4px 0; }
+    #anchorBox .note { color: var(--muted); white-space: normal; }
+    #checkResult { white-space: normal; padding-top: 3px; }
     #anchorBox .abtns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
     #anchorBox .abtns .act { padding: 5px 9px; font-size: 11px; }
     .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.45); }
@@ -261,7 +264,16 @@
       <div class="sec-title" style="margin-top:12px"><span>3 · Audit with one viewing key</span><small>trial decryption · signatures · Merkle</small></div>
       <div id="audit" class="log"><span class="muted">Pick a segment and press <b>Audit</b>. Its viewing key is tried on every chain record: it opens only its own memos, verifies their signatures and checks the device journal against every anchored Merkle root.</span></div>
       <div class="sec-title" style="margin-top:12px"><span>4 · Real Zcash testnet anchor</span><small>device-signed root · shielded memo</small></div>
-      <div id="anchorBox" class="log"></div>
+      <div id="anchorBox" class="log">
+        <div id="anchorList"></div>
+        <div id="anchorPrep"></div>
+        <details id="anchorCheckBox"><summary>Check a memo from your wallet</summary>
+          <textarea id="checkMemo" spellcheck="false" placeholder="paste the memo text your wallet shows for the testnet transaction (zswarm/1 anchor …)"></textarea>
+          <div class="abtns"><button class="act sec" data-action="checkmemo">Check against the journal</button></div>
+          <div id="checkResult"></div>
+        </details>
+        <div class="abtns"><button class="act sec key" id="anchorBtn" data-action="anchor">Prepare anchor memo<kbd>Z</kbd></button></div>
+      </div>
     </aside>
   </main>
 
@@ -542,6 +554,8 @@
         `<div class="kv"><span>Chain scan</span><b>${d.trial_decrypted} of ${d.wire_total} records open · ${d.foreign_memos_sealed} sealed</b>` +
         `<span>Commits</span><b>${d.commits_checked - d.commits_failed}/${d.commits_checked} roots match${d.commits_failed ? ` · <span class="bad">${d.commits_failed} contradict the journal</span>` : ''}</b>` +
         (missing ? `<span>Missing</span><b class="bad">${esc(missing)} on-chain, not in journal</b>` : '') +
+        ((d.testnet_anchors || []).length ? `<span>Zcash testnet</span><b>${d.testnet_anchors.map((t) => t.journal_match
+          ? `<span class="ok">tx ${esc(hexShort(t.txid))} (n=${t.n}) matches ✓</span>` : `<span class="bad">tx ${esc(hexShort(t.txid))} (n=${t.n}) contradicts the journal ✕</span>`).join(' · ')}</b>` : '') +
         `<span>Signatures</span><b>${d.forged_rejected ? `<span class="bad">${d.forged_rejected} forged commit(s) ignored</span>` : 'all valid'}</b>` +
         `<span>Replays</span><b>${d.replays_rejected ? `<span class="bad">${d.replays_rejected} rejected by the device</span>` : 'none'}</b>` +
         `<span>Chain root</span><b>${(d.chain_root || '—').slice(0, 24)}…</b><span>Journal root</span><b class="${ok ? '' : 'bad'}">${d.recomputed_root.slice(0, 24)}…</b></div>` +
@@ -555,6 +569,7 @@
         `<div class="row"><span>other segments</span><b>${d.foreign_memos_sealed} sealed (key fails)</b></div>` +
         `<div class="row"><span>anchored roots</span><b class="${d.commits_failed ? 'bad' : ''}">${d.commits_checked - d.commits_failed}/${d.commits_checked} match${leaf ? ' · ' + leaf : ''}</b></div>` +
         (missing ? `<div class="row"><span>on-chain, not in journal</span><b class="bad">${esc(missing)}</b></div>` : '') +
+        ((d.testnet_anchors || []).some((t) => !t.journal_match) ? `<div class="row"><span>Zcash testnet anchor</span><b class="bad">contradicts the journal</b></div>` : '') +
         `<div class="row"><span>replays rejected</span><b class="${d.replays_rejected ? 'bad' : ''}">${d.replays_rejected}</b></div>` +
         `<div class="row"><span>forged commits ignored</span><b class="${d.forged_rejected ? 'bad' : ''}">${d.forged_rejected}</b></div>`;
     }
@@ -602,9 +617,9 @@
       if (!r.ok) { toast(String(r.data && r.data.detail), 'warn'); return; }
       const d = r.data;
       if (!dir.running) toast(kind === 'replay' ? `Replay of ${d.task} #${d.seq} → ${d.accepted ? 'ACCEPTED' : 'REJECTED: ' + d.reason}` : kind === 'coverup' ? `Cover-up: leaf #${d.leaf} erased from ${id}, new signed commit anchored` : kind === 'forge' ? `Forged commit planted for ${id} (signed with a key that is not the device's)` : `Tamper: leaf #${d.leaf} rewritten in ${id}'s journal`, 'warn');
-      await tick(true);
+      await tick(true); loadAnchors().catch(() => {});
     }
-    async function restore(id = selected()) { await api('POST', '/api/restore/' + id); toast(`${id}: journal restored from backup (the chain keeps every record)`); await tick(true); if (ui.audit) runAudit(id); }
+    async function restore(id = selected()) { await api('POST', '/api/restore/' + id); toast(`${id}: journal restored from backup (the chain keeps every record)`); await tick(true); loadAnchors().catch(() => {}); if (ui.audit) runAudit(id); }
     async function exportBundle(id = selected()) {
       const r = await api('GET', '/api/export/' + id);
       const blob = new Blob([JSON.stringify(r.data, null, 1)], { type: 'application/json' });
@@ -624,36 +639,62 @@
       renderAnchors();
     }
     function renderAnchors() {
-      const box = $('anchorBox');
-      const rows = (ui.anchors || []).slice(-3).reverse().map((a) => `<div class="arow"><span class="badge ok">TESTNET TX</span> <a href="${esc(a.explorer)}" target="_blank" rel="noopener">${esc(hexShort(a.txid))}</a>
-        <span class="muted">· mission ${esc(a.mission)} · ${esc(a.segment)} · n=${a.n} · root ${esc(hexShort(a.root, 8, 4))}</span>
-        · device sig <b class="${a.sig_ok ? 'ok' : 'bad'}">${a.sig_ok ? '✓' : '✗'}</b> · bundle recomputes root <b class="${a.bundle_ok ? 'ok' : 'bad'}">${a.bundle_ok ? '✓' : '✗'}</b></div>`).join('');
+      const rows = (ui.anchors || []).slice(-3).reverse().map((a) => {
+        const live = a.live === true ? ` · live journal <b class="ok">matches ✓</b>` : a.live === false ? ` · live journal <b class="bad">REWRITTEN ✕ (contradicted by this testnet tx)</b>` : '';
+        return `<div class="arow"><span class="badge ok">TESTNET TX</span> <a href="${esc(a.explorer)}" target="_blank" rel="noopener">${esc(hexShort(a.txid))}</a>
+          <span class="muted">· mission ${esc(a.mission)} · ${esc(a.segment)} · n=${a.n} · root ${esc(hexShort(a.root, 8, 4))}</span>
+          · device sig <b class="${a.sig_ok ? 'ok' : 'bad'}">${a.sig_ok ? '✓' : '✗'}</b> · saved bundle <b class="${a.bundle_ok ? 'ok' : 'bad'}">${a.bundle_ok ? '✓' : '✗'}</b>${live}</div>`;
+      }).join('');
+      $('anchorList').innerHTML = rows || `<div class="arow note">No testnet anchor yet. <b>Prepare</b> commits the selected segment's journal and returns a device-signed text memo (leaf count + Merkle root) for a real shielded Zcash testnet transaction from your own wallet.</div>`;
+      const ab = $('anchorBtn'); if (ab) ab.innerHTML = `Prepare anchor memo for ${esc(selected())}<kbd>Z</kbd>`;
+    }
+    function renderPrep() {
       const p = ui.anchorPrep;
-      const prep = p ? `<div class="arow"><span class="muted">Memo for ${esc(p.segment)} (${p.bytes} B of 512). Send any amount to your own shielded address with this memo, then paste the txid:</span>
+      if (!p) { $('anchorPrep').innerHTML = ''; return; }
+      let addr = ''; try { addr = localStorage.getItem('zswarm.testnetAddr') || ''; } catch {}
+      $('anchorPrep').innerHTML = `<div class="arow"><span class="note">Memo for ${esc(p.segment)}, mission ${esc(p.mission)} (${p.bytes} B of 512). Send it to <b>your own</b> shielded testnet address: paste the address, copy the payment link into your wallet's Send screen (ZIP-321: amount 0.001 TAZ + this memo), send, then paste the txid.</span>
         <textarea id="anchorMemo" readonly>${esc(p.memo)}</textarea>
+        <input id="anchorAddr" placeholder="your testnet address (utest1… or ztestsapling1…)" spellcheck="false" value="${esc(addr)}">
+        <div class="abtns"><button class="act sec" data-action="copyuri">Copy payment link</button><button class="act sec" data-action="copyanchor">Copy memo only</button></div>
         <input id="anchorTxid" placeholder="testnet txid (64 hex characters)" spellcheck="false">
-        <div class="abtns"><button class="act sec" data-action="copyanchor">Copy memo</button><button class="act" data-action="saveanchor">Save txid</button></div></div>` : '';
-      const empty = !rows && !p ? `<span class="muted">No testnet anchor yet. <b>Prepare</b> commits the segment's journal and returns a device-signed text memo (root + leaf count) for a real shielded Zcash testnet transaction.</span>` : '';
-      box.innerHTML = rows + prep + empty + `<div class="abtns"><button class="act sec key" id="anchorBtn" data-action="anchor">Prepare anchor memo for ${esc(selected())}<kbd>Z</kbd></button></div>`;
+        <div class="abtns"><button class="act" data-action="saveanchor">Save txid</button></div></div>`;
     }
     async function prepareAnchor(id = selected()) {
       const r = await api('POST', '/api/anchor/' + id);
       if (!r.ok) return toast('Anchor failed: ' + JSON.stringify(r.data && r.data.detail), 'bad');
       ui.anchorPrep = { ...r.data, segment: id };
-      renderAnchors(); await tick(true);
+      renderPrep(); await tick(true);
       toast(`${id}: journal committed (n=${r.data.n}) · anchor memo ready, ${r.data.bytes} B · saved ${r.data.bundle}`);
     }
-    async function copyAnchor() {
-      const t = $('anchorMemo'); if (!t) return;
-      try { await navigator.clipboard.writeText(t.value); toast('Anchor memo copied'); } catch { t.select(); document.execCommand('copy'); toast('Anchor memo copied'); }
+    async function copyText(text, what) {
+      try { await navigator.clipboard.writeText(text); }
+      catch { const t = document.createElement('textarea'); t.value = text; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+      toast(`${what} copied`);
+    }
+    function copyAnchor() { if (ui.anchorPrep) copyText(ui.anchorPrep.memo, 'Anchor memo'); }
+    function copyUri() {
+      if (!ui.anchorPrep) return;
+      const addr = ($('anchorAddr').value || '').trim();
+      if (!/^(utest1|ztestsapling1)[0-9a-z]{20,}$/.test(addr)) return toast('Paste your own shielded TESTNET address (utest1… or ztestsapling1…)', 'bad');
+      try { localStorage.setItem('zswarm.testnetAddr', addr); } catch {}
+      const b64u = btoa(ui.anchorPrep.memo).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      copyText(`zcash:${addr}?amount=0.001&memo=${b64u}`, 'Payment link (ZIP-321)');
     }
     async function saveAnchor() {
       const inp = $('anchorTxid'); const txid = (inp && inp.value || '').trim().toLowerCase();
       if (!/^[0-9a-f]{64}$/.test(txid)) return toast('A testnet txid is 64 hex characters', 'bad');
       const r = await api('POST', `/api/anchor/${ui.anchorPrep.segment}/txid`, { txid });
       if (!r.ok) return toast('Could not save: ' + JSON.stringify(r.data && r.data.detail), 'bad');
-      ui.anchorPrep = null; await loadAnchors();
+      ui.anchorPrep = null; renderPrep(); await loadAnchors();
       toast(`Testnet anchor recorded · ${hexShort(txid)} → anchors/testnet_anchors.json`);
+    }
+    async function checkMemo() {
+      const memo = ($('checkMemo').value || '').trim();
+      if (!memo) return toast('Paste the memo text from your wallet first', 'bad');
+      const r = await api('POST', '/api/anchors/check', { memo });
+      const d = r.data || {};
+      const good = d.verdict === 'MATCHES';
+      $('checkResult').innerHTML = `<b class="${good ? 'ok' : 'bad'}">${esc(d.verdict || 'ERROR')}</b> <span class="muted">${esc(d.mission ? `mission ${d.mission} · ${d.segment} · n=${d.n} · ` : '')}${esc(d.detail || JSON.stringify(d.detail || r.status))}${d.source ? ' · checked against ' + esc(d.source) : ''}</span>`;
     }
     const OVERFLOW_NOTE = 'Ночная заметка владельца: дверь открывал курьер, ключ выдан на один раз 🔑📦 '.repeat(4);
     function overflow() { const id = ui.scenario === 'home' ? 'R-2' : ui.node || 'R-1'; const r = robotById(id); return sendIntent(r ? r.x : 50, r ? r.y : 50, META[ui.scenario].tasks[0][0], id, OVERFLOW_NOTE); }
@@ -662,7 +703,7 @@
       const r = await api('POST', '/api/scenario/' + name);
       if (!dir.running) toast(`${META[name].title} · new mission ${r.data.mission_id}: fresh keys for every segment`);
       ui.clockOn = false; $('cineClock').classList.add('off');
-      await tick(true);
+      await tick(true); loadAnchors().catch(() => {});
     }
     function toggleOrbit(force) { const on = typeof force === 'boolean' ? force : !R.autoOrbit; R.setAutoOrbit(on); document.querySelectorAll('[data-action="orbit"]').forEach((b) => b.classList.toggle('on', on)); }
     function toggleCinema(force) {
@@ -754,7 +795,7 @@
       ({ intent: randomIntent, audit: () => runAudit(), export: () => exportBundle(), tamper: () => attack('tamper'), coverup: () => attack('coverup'), replay: () => attack('replay'),
          forge: () => attack('forge'), overflow, restore: () => restore(), orbit: () => toggleOrbit(), cinema: () => toggleCinema(), director: runDirector,
          view: () => setView(ui.view === 'observer' ? 'operator' : 'observer'),
-         anchor: () => prepareAnchor(), copyanchor: copyAnchor, saveanchor: saveAnchor })[el.dataset.action]?.();
+         anchor: () => prepareAnchor(), copyanchor: copyAnchor, copyuri: copyUri, saveanchor: saveAnchor, checkmemo: checkMemo })[el.dataset.action]?.();
     });
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;

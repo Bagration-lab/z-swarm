@@ -184,6 +184,15 @@ bundle = json.load(open(os.path.join(os.environ["ZSWARM_ANCHOR_DIR"], os.path.ba
 check(V.check_anchor(bundle, prep["memo"])["ok"], "verify.py --anchor: MATCHES on the untouched bundle")
 bundle["journal"][0] = bundle["journal"][0].replace("UNLOCK", "LOCK")
 check(not V.check_anchor(bundle, prep["memo"])["ok"], "verify.py --anchor: FAILS once the journal is edited")
+chk = asyncio.run(B.check_memo_from_wallet(B.MemoCheckRequest(memo=prep["memo"])))
+check(chk["verdict"] == "MATCHES" and chk["source"] == "live journal", "memo pasted from the wallet: MATCHES the live journal")
+check(asyncio.run(B.list_anchors())["anchors"][-1]["live"] is True, "recorded anchor of the running mission: live journal matches")
+B.WORLD.journal["R-2"][0] = B.WORLD.journal["R-2"][0].replace("UNLOCK", "LOCK")          # rewrite history after anchoring
+chk = asyncio.run(B.check_memo_from_wallet(B.MemoCheckRequest(memo=prep["memo"])))
+check(chk["verdict"] == "HISTORY_REWRITE", "after a journal rewrite the testnet memo says HISTORY_REWRITE")
+check(asyncio.run(B.list_anchors())["anchors"][-1]["live"] is False and B.audit_segment(B.WORLD, "R-2")["testnet_anchors"][0]["journal_match"] is False,
+      "anchor list and audit both show the testnet anchor contradicting the journal")
+check(asyncio.run(B.check_memo_from_wallet(B.MemoCheckRequest(memo=bad)))["verdict"] == "BAD_SIGNATURE", "an edited memo is rejected: BAD_SIGNATURE")
 
 call("POST", "/api/scenario/home")
 print(f"\n{'ALL ' if not failed else ''}{passed} CHECKS PASSED" + (f", {failed} FAILED" if failed else "") + " · demo reset to Smart Home")

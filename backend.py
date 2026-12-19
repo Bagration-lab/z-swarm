@@ -909,6 +909,9 @@ def audit_segment(w: World, rid: str) -> dict:
         if p["seq"] not in logged:
             missing.append({"seq": p["seq"], "task": p["body"].get("t"), "ts": p["ts"]})
     replays = sum(1 for e in journal if "|REJECT|REPLAY|" in e)
+    testnet = testnet_anchors_for(w, rid)            # independent anchors on the real Zcash testnet, if recorded
+    if verdict == "VERIFIED" and any(t["sig_ok"] and not t["journal_match"] for t in testnet):
+        verdict = "HISTORY_REWRITE"
     last_valid = checks[-1] if checks else None
     committed_n = last_valid["n"] if last_valid else len(journal)
     return {
@@ -923,6 +926,7 @@ def audit_segment(w: World, rid: str) -> dict:
         "recomputed_root": merkle_root_from_leaves(leaves[:committed_n]),
         "chain_root": None if not commits else sorted(commits, key=lambda c: c["seq"])[-1]["body"]["r"],
         "decrypted_events": events[-14:],
+        "testnet_anchors": testnet,
     }
 
 
@@ -991,6 +995,25 @@ def bundle_matches_anchor(bundle: dict, a: dict) -> bool:
             and merkle_root_from_leaves([leaf_hash(e) for e in j[:a["n"]]]) == a["root"])
 
 
+def journal_matches_anchor(w: "World", a: dict) -> Optional[bool]:
+    """Does the CURRENT device journal of this mission still recompute the anchored root? None = other mission."""
+    if a.get("mission") != w.mission_id or a.get("segment") not in w.journal:
+        return None
+    j = w.journal[a["segment"]]
+    return a["n"] <= len(j) and merkle_root_from_leaves([leaf_hash(e) for e in j[:a["n"]]]) == a["root"]
+
+
+def testnet_anchors_for(w: "World", rid: str) -> List[dict]:
+    """Recorded testnet anchors of the current mission + segment, each checked against the live journal."""
+    out = []
+    for e in load_anchor_log():
+        if e.get("mission") == w.mission_id and e.get("segment") == rid:
+            a = check_anchor_memo(e.get("memo", ""))
+            out.append({"txid": e.get("txid"), "n": e.get("n"), "explorer": e.get("explorer"),
+                        "sig_ok": a.get("sig_ok", False), "journal_match": bool(a.get("sig_ok")) and bool(journal_matches_anchor(w, a))})
+    return out
+
+
 def load_anchor_log() -> List[dict]:
     try:
         return json.loads(ANCHOR_LOG.read_text(encoding="utf-8"))
@@ -1042,7 +1065,8 @@ async def record_anchor_txid(rid: str, req: TxidRequest):
 
 @app.get("/api/anchors")
 async def list_anchors():
-    """Recorded testnet anchors, each re-checked: device signature on the memo, saved bundle recomputes the root."""
+    """Recorded testnet anchors, each re-checked: device signature on the memo, saved bundle recomputes the root,
+    and - for the mission that is running now - whether the LIVE journal still matches (live: true/false/null)."""
     out = []
     for e in load_anchor_log():
         a = check_anchor_memo(e.get("memo", ""))
@@ -1051,5 +1075,35 @@ async def list_anchors():
             bundle_ok = a.get("sig_ok", False) and bundle_matches_anchor(bundle, a)
         except (OSError, ValueError):
             bundle_ok = False
-        out.append({**e, "sig_ok": a.get("sig_ok", False), "bundle_ok": bundle_ok})
-    return {"anchors": out}
+        live = journal_matches_anchor(WORLD, a) if a.get("sig_ok") else None
+        out.append({**e, "sig_ok": a.get("sig_ok", False), "bundle_ok": bundle_ok, "live": live})
+    return {"anchors": out, "mission_id": WORLD.mission_id}
+
+
+class MemoCheckRequest(BaseModel):
+    memo: str = Field(..., max_length=2048)
+
+
+@app.post("/api/anchors/check")
+async def check_memo_from_wallet(req: MemoCheckRequest):
+    """Paste the memo text your wallet decrypted from the testnet transaction: is it signed by the device, and does
+    the journal (live mission, or the saved bundle of an older mission) still recompute its root?"""
+    a = check_anchor_memo(req.memo)
+    if "error" in a:
+        return {"ok": False, "verdict": "NOT_AN_ANCHOR", "detail": a["error"]}
+    if not a["sig_ok"]:
+        return {"ok": False, "verdict": "BAD_SIGNATURE", "detail": "the memo is not signed by the device key it names", **a}
+    live = journal_matches_anchor(WORLD, a)
+    if live is not None:
+        return {"ok": live, "verdict": "MATCHES" if live else "HISTORY_REWRITE", "source": "live journal",
+                "detail": (f"journal[:{a['n']}] of {a['segment']} recomputes the anchored root" if live else
+                           f"the journal of {a['segment']} no longer recomputes the root anchored on Zcash testnet: history was rewritten"), **a}
+    bundle_path = ANCHOR_DIR / f"{a['mission']}-{a['segment']}-bundle.json"
+    try:
+        bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"ok": False, "verdict": "UNKNOWN_MISSION", "source": None,
+                "detail": f"mission {a['mission']} is not running and no saved bundle exists for it", **a}
+    ok = bundle_matches_anchor(bundle, a)
+    return {"ok": ok, "verdict": "MATCHES" if ok else "HISTORY_REWRITE", "source": f"anchors/{bundle_path.name}",
+            "detail": f"saved bundle {'recomputes' if ok else 'does NOT recompute'} the anchored root", **a}

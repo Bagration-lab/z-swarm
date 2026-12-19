@@ -181,6 +181,11 @@ teleprompter; `verify.py`; the smoke test; the docs.
   transaction above;
 * `run_windows.bat`, this README in the organizers' template, the demo video.
 
+**Demo video.** The picture is a screen recording of the app's own scripted director mode (`▶ Play 3-min demo`)
+running live in Chrome on my laptop, without editing apart from trimming. The English narration is a synthetic
+voice: [Piper TTS](https://github.com/rhasspy/piper) (GPL-3.0) with its LibriTTS voice, trained on the LibriTTS
+corpus by Zen et al. (CC BY 4.0, <https://www.openslr.org/60/>). The narration text is `NARRATION` in `director.js`.
+
 **My role:** the idea (an aviation-style black box for machines on Zcash), choice of use cases and attacks,
 product and design decisions, testing every scene, the testnet wallet and transaction, the demo story, the video
 and its narration.
@@ -190,7 +195,7 @@ and its narration.
 * Claude (Anthropic) wrote the rewrite: the crypto core in `backend.py` (memo format, Ed25519, sequence numbers,
   X25519 + ChaCha20-Poly1305 note model, HKDF keys, attacks, audit, testnet anchor), the 3D scenes (`scene*.js`),
   `index.html`, `director.js`, `prompter.html`, `verify.py`, `smoke_test.py` and the documentation, and helped
-  set up the testnet wallet.
+  set up the testnet wallet, recorded the demo video and generated its narration (see below).
 
 **Libraries:** FastAPI (MIT), Uvicorn (BSD-3), cryptography (Apache-2.0 / BSD), three.js r160 (MIT, vendored).
 No code was copied from other projects.

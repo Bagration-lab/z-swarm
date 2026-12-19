@@ -410,7 +410,8 @@
       setInterval(tick, 200);
       loadAnchors().catch(() => {});
       if (params.has('cinema')) toggleCinema(true);
-      if (params.has('director')) setTimeout(runDirector, 800);
+      if (params.has('rec')) document.body.style.cursor = 'none';
+      if (params.has('director')) setTimeout(runDirector, params.has('rec') ? 4000 : 800);
     }
     function setPill(id, text, cls) { const p = $(id); p.textContent = text; p.className = 'pill ' + (cls || ''); }
 
@@ -772,6 +773,11 @@
       try { dir.bc = new BroadcastChannel('zswarm-director'); } catch { dir.bc = null; }
       const PREP = 3.5;
       const start = performance.now() + PREP * 1000;
+      if (params.has('rec')) {           // recording sync marker: one bright frame at director t = -PREP (cut in editing)
+        const m = document.createElement('div');
+        m.style.cssText = 'position:fixed;inset:0;background:#ff00ff;z-index:99999';
+        document.body.appendChild(m); setTimeout(() => m.remove(), 400);
+      }
       dir.bc && dir.bc.postMessage({ type: 'start', startEpoch: Date.now() + PREP * 1000, duration: DURATION });
       for (const [at, fn] of ACTIONS) {
         dir.timers.push(setTimeout(() => { try { fn(D); } catch (e) { console.error('[director]', at, e); } }, Math.max(0, start + at * 1000 - performance.now())));

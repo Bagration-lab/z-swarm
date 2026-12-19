@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.venv/
+zswarm-audit-*.json
+_backup_before_claude_*/
+_local/

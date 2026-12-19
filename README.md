@@ -113,7 +113,7 @@ text as `anchors/B20C3F-R-2-memo.txt`.
 
 ## 3. Submitted version
 
-* Repository: _GitHub URL (added after the first push)_
+* Repository: <https://github.com/Bagration-lab/z-swarm>
 * Commit submitted for review: _full 40-character hash of the final commit_
 * Tag `pre-weekend` (commit `b3dba43`) holds the code exactly as it was before the event; every later commit
   was made during the event (see section 5).

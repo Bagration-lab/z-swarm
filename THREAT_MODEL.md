@@ -21,7 +21,10 @@ did (the device journal). **Goal:** keep the first private and make the second p
   needs Tor / a mixnet between the gateway and the node, plus batching and cover traffic.
 * **Lying sensors:** a device that reports false data *before* hashing is not detected by Merkle commits. That
   needs attested sensors or cross-checks between devices.
-* **Live chain:** this MVP uses a local chain adapter and a modelled note encryption (X25519 instead of the Pallas
-  curve). Memo format, signatures, sequence numbers, Merkle commits and trial-decryption audit are real code and
-  covered by `smoke_test.py`.
+* **Live chain:** the interactive demo uses a local chain adapter and a modelled note encryption (X25519 instead of
+  the Pallas curve). Memo format, signatures, sequence numbers, Merkle commits and trial-decryption audit are real
+  code and covered by `smoke_test.py`. The bridge to the real network is the testnet anchor: a device-signed
+  journal root inside a shielded Zcash testnet transaction (README, section 3), checked by `verify.py --anchor`
+  and by the app against the live journal. Until every commit is anchored this way, a fully compromised local
+  chain could hide a rewrite between two testnet anchors.
 * **Key management:** keys are derived per mission with HKDF and kept in process memory; the secure element is emulated.

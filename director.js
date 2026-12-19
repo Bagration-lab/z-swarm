@@ -19,7 +19,7 @@ export const NARRATION = [
   [123.5, 'Budgets are enforced, too: an oversized note is refused before anything is broadcast.'],
   [130.5, 'The same core runs a warehouse. Pick orders are signed intents; robots fetch totes, and every pick and delivery is logged and anchored. Routes and order mix stay private — incidents stay provable.'],
   [150.5, 'And a greenhouse: irrigation, grow lights, roof vents and shade — a climate log for certification, without publishing the farm\'s agronomy.'],
-  [164.0, 'Z-Swarm: private, replay-proof commands, a black box in 32 bytes, and audits that open one door — not the whole house. Today it runs on a local adapter; a testnet anchor and Tor are next. Thank you.'],
+  [164.0, 'Z-Swarm: private, replay-proof commands, a black box in 32 bytes, and audits that open one door — not the whole house. A real journal root is already anchored on Zcash testnet. Thank you.'],
 ];
 
 // Camera views (orbit around a target): theta = azimuth, phi = angle from vertical, radius = distance.

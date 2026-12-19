@@ -1,0 +1,18 @@
+[
+ {
+  "network": "zcash-testnet",
+  "txid": "bcf3f22be51ef422a0b88d7ab2ad41a2a39d468667d64d1d1832dbf80ae009c8",
+  "block": 4761886,
+  "pool": "shielded (Ironwood, tx v6)",
+  "wallet": "Zkool 6.40.1 (self-send 0.001 TAZ, fee 0.00002 TAZ)",
+  "mission": "B20C3F",
+  "segment": "R-2",
+  "seq": 5,
+  "n": 4,
+  "root": "a193579011d99d3d8131dce440ba53f1c68ea5526ad90e245f12d27b3d85254e",
+  "memo": "zswarm/1 anchor m=B20C3F s=R-2 q=5 n=4 r=a193579011d99d3d8131dce440ba53f1c68ea5526ad90e245f12d27b3d85254e k=d271b8fa9601edeeae52ef5fe3c155c7b4a4fd6c1ceb8563db06883f1d331d6d sig=3251945b40432dbf7f430a830983fae00280798ea6c38c0fa6ee22509b453d7faadaa3c0a3e1308c2abb5adf86a688e4f7e5efad5f4b53624926e1fa42e79f0d",
+  "bundle": "anchors/B20C3F-R-2-bundle.json",
+  "explorer": "https://testnet.zcashexplorer.app/transactions/bcf3f22be51ef422a0b88d7ab2ad41a2a39d468667d64d1d1832dbf80ae009c8",
+  "recorded_at": "2026-12-19T09:10:48Z"
+ }
+]

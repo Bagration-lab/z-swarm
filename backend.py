@@ -18,8 +18,12 @@ Crypto in this MVP
     signing key per segment (room / robot / greenhouse sector), plus the gateway signing key.
     An auditor receives a viewing key and public keys: it can READ and VERIFY, but cannot WRITE.
 
-HONESTY NOTE: the chain is a LOCAL ADAPTER. Nothing is broadcast to mainnet or testnet. If
-ZCASH_RPC_URL is set, the backend only probes a node read-only (getblockchaininfo).
+HONESTY NOTE: the live chain is a LOCAL ADAPTER, so the demo reacts in milliseconds without a faucet.
+The bridge to the real network is the testnet anchor (POST /api/anchor/{rid}): a device-signed text memo
+with the segment's journal root, sent by the owner from a normal Zcash wallet (e.g. Zkool) in a real
+shielded testnet transaction; the txid is recorded in anchors/testnet_anchors.json together with the audit
+bundle, and verify.py --anchor checks the memo against the bundle. If ZCASH_RPC_URL is set, the backend
+only probes a node read-only (getblockchaininfo).
 
 Run: python -m uvicorn backend:app --port 8000
 """
@@ -928,11 +932,8 @@ async def audit_robot(rid: str):
     return audit_segment(WORLD, rid)
 
 
-@app.get("/api/export/{rid}")
-async def export_bundle(rid: str):
+def make_bundle(w: World, rid: str) -> dict:
     """Audit bundle for verify.py: the whole chain (opaque), ONE viewing key, public keys, the journal."""
-    get_node(rid)
-    w = WORLD
     seg = w.seg[rid]
     from cryptography.hazmat.primitives import serialization
     ivk_raw = seg.ivk.private_bytes(serialization.Encoding.Raw, serialization.PrivateFormat.Raw, serialization.NoEncryption())
@@ -943,3 +944,112 @@ async def export_bundle(rid: str):
         "chain": [{"txid": t["txid"], "epk": t["epk"], "ct": t["ct"]} for t in w.wire],
         "journal": w.journal[rid],
     }
+
+
+@app.get("/api/export/{rid}")
+async def export_bundle(rid: str):
+    get_node(rid)
+    return make_bundle(WORLD, rid)
+
+
+# ---------------------------------------------------------------------------- Zcash testnet anchor
+# The live demo runs on the local adapter (ms latency, no faucet needed). To prove the format works on a
+# real network, a segment's latest journal root is also written as a TEXT memo into a real shielded
+# Zcash testnet transaction (sent from a normal wallet, e.g. Zkool). The memo is signed by the device key:
+#   zswarm/1 anchor m=<mission> s=<segment> q=<commit seq> n=<leaves> r=<root hex> k=<device pubkey> sig=<ed25519>
+# The audit bundle saved next to it lets anyone recompute the root with verify.py --anchor.
+ANCHOR_DST = b"z-swarm/v1/anchor\x00"
+ANCHOR_DIR = Path(os.getenv("ZSWARM_ANCHOR_DIR") or BASE_DIR / "anchors")
+ANCHOR_LOG = ANCHOR_DIR / "testnet_anchors.json"
+ANCHOR_RE = re.compile(r"^zswarm/1 anchor m=([0-9A-F]{6}) s=(R-[1-4]) q=(\d+) n=(\d+) r=([0-9a-f]{64}) k=([0-9a-f]{64}) sig=([0-9a-f]{128})$")
+EXPLORER_TX = "https://testnet.zcashexplorer.app/transactions/"
+PENDING_ANCHOR: Dict[str, dict] = {}
+
+
+def anchor_message(mission: str, segment: str, seq: int, n: int, root: str) -> bytes:
+    return ANCHOR_DST + f"{mission}\x00{segment}\x00{seq}\x00{n}\x00".encode() + bytes.fromhex(root)
+
+
+def check_anchor_memo(text: str) -> dict:
+    m = ANCHOR_RE.match(text.strip())
+    if not m:
+        return {"ok": False, "error": "not a zswarm/1 anchor memo"}
+    mission, seg, seq, n, root, pk, sig = m.groups()
+    try:
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(pk)).verify(bytes.fromhex(sig), anchor_message(mission, seg, int(seq), int(n), root))
+        sig_ok = True
+    except InvalidSignature:
+        sig_ok = False
+    return {"ok": sig_ok, "sig_ok": sig_ok, "mission": mission, "segment": seg, "seq": int(seq), "n": int(n), "root": root, "node_pubkey": pk}
+
+
+def bundle_matches_anchor(bundle: dict, a: dict) -> bool:
+    """The saved bundle's journal recomputes the anchored root, and its device key is the memo's key."""
+    j = bundle.get("journal", [])
+    return (bundle.get("mission") == a["mission"] and bundle.get("segment") == a["segment"]
+            and bundle.get("node_pubkey") == a["node_pubkey"] and a["n"] <= len(j)
+            and merkle_root_from_leaves([leaf_hash(e) for e in j[:a["n"]]]) == a["root"])
+
+
+def load_anchor_log() -> List[dict]:
+    try:
+        return json.loads(ANCHOR_LOG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+@app.post("/api/anchor/{rid}")
+async def prepare_anchor(rid: str):
+    """Commit the segment's journal now, then return the signed text memo to paste into a testnet wallet."""
+    get_node(rid)
+    w = WORLD
+    c = w.commit(rid, int(w.now()))
+    seg = w.seg[rid]
+    msg = anchor_message(w.mission_id, rid, c["seq"], c["leaves"], c["merkle_root"])
+    memo = (f"zswarm/1 anchor m={w.mission_id} s={rid} q={c['seq']} n={c['leaves']} r={c['merkle_root']} "
+            f"k={seg.pk.public_bytes_raw().hex()} sig={seg.sk.sign(msg).hex()}")
+    assert len(memo.encode()) <= MEMO_BYTES
+    bundle = make_bundle(w, rid)
+    bundle["anchor_memo"] = memo
+    name = f"{w.mission_id}-{rid}"
+    ANCHOR_DIR.mkdir(exist_ok=True)
+    (ANCHOR_DIR / f"{name}-bundle.json").write_text(json.dumps(bundle, indent=1), encoding="utf-8")
+    (ANCHOR_DIR / f"{name}-memo.txt").write_text(memo + "\n", encoding="utf-8")
+    PENDING_ANCHOR[rid] = {"memo": memo, "bundle": f"anchors/{name}-bundle.json", **check_anchor_memo(memo)}
+    return {"memo": memo, "bytes": len(memo.encode()), "max": MEMO_BYTES, "mission": w.mission_id, "segment": rid,
+            "seq": c["seq"], "n": c["leaves"], "root": c["merkle_root"], "bundle": f"anchors/{name}-bundle.json"}
+
+
+class TxidRequest(BaseModel):
+    txid: str = Field(..., pattern=r"^[0-9a-fA-F]{64}$")
+
+
+@app.post("/api/anchor/{rid}/txid")
+async def record_anchor_txid(rid: str, req: TxidRequest):
+    """Record the txid of the testnet transaction that carries the prepared memo."""
+    get_node(rid)
+    p = PENDING_ANCHOR.get(rid)
+    if not p:
+        raise HTTPException(status_code=409, detail="Prepare an anchor memo for this segment first")
+    entry = {"network": "zcash-testnet", "txid": req.txid.lower(), "mission": p["mission"], "segment": rid,
+             "seq": p["seq"], "n": p["n"], "root": p["root"], "memo": p["memo"], "bundle": p["bundle"],
+             "explorer": EXPLORER_TX + req.txid.lower(), "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    log = [e for e in load_anchor_log() if e.get("txid") != entry["txid"]] + [entry]
+    ANCHOR_DIR.mkdir(exist_ok=True)
+    ANCHOR_LOG.write_text(json.dumps(log, indent=1), encoding="utf-8")
+    return {"ok": True, **entry}
+
+
+@app.get("/api/anchors")
+async def list_anchors():
+    """Recorded testnet anchors, each re-checked: device signature on the memo, saved bundle recomputes the root."""
+    out = []
+    for e in load_anchor_log():
+        a = check_anchor_memo(e.get("memo", ""))
+        try:
+            bundle = json.loads((ANCHOR_DIR / Path(e.get("bundle", "")).name).read_text(encoding="utf-8"))
+            bundle_ok = a.get("sig_ok", False) and bundle_matches_anchor(bundle, a)
+        except (OSError, ValueError):
+            bundle_ok = False
+        out.append({**e, "sig_ok": a.get("sig_ok", False), "bundle_ok": bundle_ok})
+    return {"anchors": out}

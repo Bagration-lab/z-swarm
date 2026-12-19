@@ -88,7 +88,16 @@
     .seg button.on { background: var(--cyan); color: #0b1020; }
     .log { font-family: var(--mono); font-size: 11px; background: #070b15; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; overflow-y: auto; word-break: break-all; }
     #netlog { height: 214px; }
-    #audit { height: 312px; }
+    #audit { height: 250px; }
+    #anchorBox { min-height: 92px; max-height: 200px; }
+    #anchorBox .arow { padding: 4px 0; border-bottom: 1px solid #162036; white-space: normal; }
+    #anchorBox .arow:last-of-type { border-bottom: 0; }
+    #anchorBox a { color: var(--cyan); }
+    #anchorBox textarea, #anchorBox input { width: 100%; box-sizing: border-box; background: #0b1222; color: var(--text, #e5edf9); border: 1px solid var(--line2); border-radius: 7px; font: 10.5px var(--mono); padding: 5px 7px; margin: 5px 0 4px; }
+    #anchorBox textarea { height: 64px; resize: none; }
+    #anchorBox .abtns { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+    #anchorBox .abtns .act { padding: 5px 9px; font-size: 11px; }
+    .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.45); }
     .tx { border-bottom: 1px solid #162036; padding: 5px 0; display: flex; gap: 8px; align-items: center; white-space: nowrap; overflow: hidden; }
     .tx:last-child { border-bottom: 0; }
     .tx.fresh { animation: fresh 1.2s ease-out; }
@@ -186,6 +195,7 @@
       <span class="pill cyan" id="netPill">NET: …</span>
       <span class="pill" id="rendPill">RENDERER: …</span>
       <span class="pill gold" id="txCounter">CHAIN: 0 records</span>
+      <span class="pill ok" id="anchorPill" style="display:none">ZCASH TESTNET: —</span>
     </div>
     <button class="play" data-action="director" title="Play the scripted 3-minute demo (D). Open /prompter in a second window for the narration.">▶ Play 3-min demo</button>
   </header>
@@ -250,12 +260,14 @@
       <div class="anat"><canvas id="anatC" width="320" height="160"></canvas><div class="legend" id="anatLegend"></div></div>
       <div class="sec-title" style="margin-top:12px"><span>3 · Audit with one viewing key</span><small>trial decryption · signatures · Merkle</small></div>
       <div id="audit" class="log"><span class="muted">Pick a segment and press <b>Audit</b>. Its viewing key is tried on every chain record: it opens only its own memos, verifies their signatures and checks the device journal against every anchored Merkle root.</span></div>
+      <div class="sec-title" style="margin-top:12px"><span>4 · Real Zcash testnet anchor</span><small>device-signed root · shielded memo</small></div>
+      <div id="anchorBox" class="log"></div>
     </aside>
   </main>
 
   <footer>
-    <span>MVP: local chain adapter. Memos are real 512-byte binary memos with Ed25519 signatures; note encryption is modelled with X25519 + ChaCha20-Poly1305. Nothing is broadcast to mainnet or testnet.</span>
-    <span>Keys: <code>1 2 3</code> scene · <code>N</code> segment · <code>M</code> command · <code>I</code> send · <code>A</code> audit · <code>T U P F X</code> attacks · <code>R</code> restore · <code>V</code> view · <code>O</code> orbit · <code>C</code> cinematic · <code>D</code> demo</span>
+    <span>Live demo: local chain adapter (real 512-byte binary memos, Ed25519 signatures; note encryption modelled with X25519 + ChaCha20-Poly1305). Bridge to the real network: device-signed journal roots sent as memos in shielded Zcash testnet transactions (panel 4).</span>
+    <span>Keys: <code>1 2 3</code> scene · <code>N</code> segment · <code>M</code> command · <code>I</code> send · <code>A</code> audit · <code>T U P F X</code> attacks · <code>R</code> restore · <code>Z</code> testnet anchor · <code>V</code> view · <code>O</code> orbit · <code>C</code> cinematic · <code>D</code> demo</span>
   </footer>
   <div id="toast"></div>
 
@@ -384,6 +396,7 @@
       setView(ui.view);
       await tick();
       setInterval(tick, 200);
+      loadAnchors().catch(() => {});
       if (params.has('cinema')) toggleCinema(true);
       if (params.has('director')) setTimeout(runDirector, 800);
     }
@@ -435,6 +448,7 @@
       document.querySelectorAll('[data-chipset="task"]').forEach((c) => {
         c.innerHTML = m.tasks.map(([t, l]) => `<button class="chip task ${ui.task === t ? 'active' : ''}" data-task="${t}" title="${t}">${l}</button>`).join('');
       });
+      const ab = $('anchorBtn'); if (ab) ab.innerHTML = `Prepare anchor memo for ${esc(selected())}<kbd>Z</kbd>`;
     }
     function renderCards(s) {
       $('robotCards').innerHTML = s.robots.map((r) => {
@@ -597,6 +611,50 @@
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `zswarm-audit-${ui.mission}-${id}.json`; a.click();
       toast(`Audit bundle for ${id} saved · verify offline: python verify.py ${a.download}`);
     }
+    // ---------------------------------------------------------------- Zcash testnet anchor
+    const hexShort = (h, a = 8, b = 6) => h ? `${h.slice(0, a)}…${h.slice(-b)}` : '';
+    async function loadAnchors() {
+      const r = await api('GET', '/api/anchors');
+      ui.anchors = (r.ok && r.data && r.data.anchors) || [];
+      const n = ui.anchors.length, good = ui.anchors.filter((a) => a.sig_ok && a.bundle_ok).length;
+      const pill = $('anchorPill');
+      pill.style.display = n ? '' : 'none';
+      pill.textContent = `ZCASH TESTNET: ${good}/${n} anchor${n === 1 ? '' : 's'} ✓`;
+      $('liveTag').textContent = n ? 'LIVE DEMO: LOCAL ADAPTER · JOURNAL ROOTS ANCHORED ON ZCASH TESTNET' : 'LOCAL ADAPTER · nothing is broadcast on-chain';
+      renderAnchors();
+    }
+    function renderAnchors() {
+      const box = $('anchorBox');
+      const rows = (ui.anchors || []).slice(-3).reverse().map((a) => `<div class="arow"><span class="badge ok">TESTNET TX</span> <a href="${esc(a.explorer)}" target="_blank" rel="noopener">${esc(hexShort(a.txid))}</a>
+        <span class="muted">· mission ${esc(a.mission)} · ${esc(a.segment)} · n=${a.n} · root ${esc(hexShort(a.root, 8, 4))}</span>
+        · device sig <b class="${a.sig_ok ? 'ok' : 'bad'}">${a.sig_ok ? '✓' : '✗'}</b> · bundle recomputes root <b class="${a.bundle_ok ? 'ok' : 'bad'}">${a.bundle_ok ? '✓' : '✗'}</b></div>`).join('');
+      const p = ui.anchorPrep;
+      const prep = p ? `<div class="arow"><span class="muted">Memo for ${esc(p.segment)} (${p.bytes} B of 512). Send any amount to your own shielded address with this memo, then paste the txid:</span>
+        <textarea id="anchorMemo" readonly>${esc(p.memo)}</textarea>
+        <input id="anchorTxid" placeholder="testnet txid (64 hex characters)" spellcheck="false">
+        <div class="abtns"><button class="act sec" data-action="copyanchor">Copy memo</button><button class="act" data-action="saveanchor">Save txid</button></div></div>` : '';
+      const empty = !rows && !p ? `<span class="muted">No testnet anchor yet. <b>Prepare</b> commits the segment's journal and returns a device-signed text memo (root + leaf count) for a real shielded Zcash testnet transaction.</span>` : '';
+      box.innerHTML = rows + prep + empty + `<div class="abtns"><button class="act sec key" id="anchorBtn" data-action="anchor">Prepare anchor memo for ${esc(selected())}<kbd>Z</kbd></button></div>`;
+    }
+    async function prepareAnchor(id = selected()) {
+      const r = await api('POST', '/api/anchor/' + id);
+      if (!r.ok) return toast('Anchor failed: ' + JSON.stringify(r.data && r.data.detail), 'bad');
+      ui.anchorPrep = { ...r.data, segment: id };
+      renderAnchors(); await tick(true);
+      toast(`${id}: journal committed (n=${r.data.n}) · anchor memo ready, ${r.data.bytes} B · saved ${r.data.bundle}`);
+    }
+    async function copyAnchor() {
+      const t = $('anchorMemo'); if (!t) return;
+      try { await navigator.clipboard.writeText(t.value); toast('Anchor memo copied'); } catch { t.select(); document.execCommand('copy'); toast('Anchor memo copied'); }
+    }
+    async function saveAnchor() {
+      const inp = $('anchorTxid'); const txid = (inp && inp.value || '').trim().toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(txid)) return toast('A testnet txid is 64 hex characters', 'bad');
+      const r = await api('POST', `/api/anchor/${ui.anchorPrep.segment}/txid`, { txid });
+      if (!r.ok) return toast('Could not save: ' + JSON.stringify(r.data && r.data.detail), 'bad');
+      ui.anchorPrep = null; await loadAnchors();
+      toast(`Testnet anchor recorded · ${hexShort(txid)} → anchors/testnet_anchors.json`);
+    }
     const OVERFLOW_NOTE = 'Ночная заметка владельца: дверь открывал курьер, ключ выдан на один раз 🔑📦 '.repeat(4);
     function overflow() { const id = ui.scenario === 'home' ? 'R-2' : ui.node || 'R-1'; const r = robotById(id); return sendIntent(r ? r.x : 50, r ? r.y : 50, META[ui.scenario].tasks[0][0], id, OVERFLOW_NOTE); }
     async function switchScenario(name) {
@@ -659,7 +717,9 @@
         'Signed, replay-proof commands in fixed 512-byte shielded memos',
         'A tamper-evident black box: one 32-byte Merkle root per event',
         'One viewing key per room, robot or sector — audits open one door, not the house',
-      ], 'Local adapter today · next: Zcash testnet anchor + Tor transport · python verify.py bundle.json'),
+      ], (ui.anchors && ui.anchors.length)
+        ? `Live demo on a local adapter · journal root anchored on Zcash testnet, tx ${hexShort(ui.anchors[ui.anchors.length - 1].txid)} · python verify.py bundle.json --anchor memo.txt`
+        : 'Local adapter today · next: Zcash testnet anchor + Tor transport · python verify.py bundle.json'),
       overflow: () => overflow(),
       end: () => stopDirector(true),
     };
@@ -693,17 +753,19 @@
       if (el.dataset.task) { ui.task = el.dataset.task; renderChips(); return; }
       ({ intent: randomIntent, audit: () => runAudit(), export: () => exportBundle(), tamper: () => attack('tamper'), coverup: () => attack('coverup'), replay: () => attack('replay'),
          forge: () => attack('forge'), overflow, restore: () => restore(), orbit: () => toggleOrbit(), cinema: () => toggleCinema(), director: runDirector,
-         view: () => setView(ui.view === 'observer' ? 'operator' : 'observer') })[el.dataset.action]?.();
+         view: () => setView(ui.view === 'observer' ? 'operator' : 'observer'),
+         anchor: () => prepareAnchor(), copyanchor: copyAnchor, saveanchor: saveAnchor })[el.dataset.action]?.();
     });
     document.addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.target.closest && e.target.closest('input,textarea')) return;
       const k = e.key.toLowerCase();
       if (dir.running && k !== 'escape') return;
       const map = {
         1: () => switchScenario('home'), 2: () => switchScenario('warehouse'), 3: () => switchScenario('greenhouse'),
         i: randomIntent, ' ': randomIntent, a: () => runAudit(), e: () => exportBundle(), t: () => attack('tamper'), u: () => attack('coverup'),
         p: () => attack('replay'), f: () => attack('forge'), x: overflow, r: () => restore(), v: () => setView(ui.view === 'observer' ? 'operator' : 'observer'),
-        o: () => toggleOrbit(), c: () => toggleCinema(), d: runDirector, h: () => document.body.classList.toggle('showbar'),
+        o: () => toggleOrbit(), c: () => toggleCinema(), d: runDirector, z: () => prepareAnchor(), h: () => document.body.classList.toggle('showbar'),
         escape: () => { if (dir.running) stopDirector(false); toggleCinema(false); },
         n: () => { const opts = ['', ...NODE_IDS]; ui.node = opts[(opts.indexOf(ui.node) + 1) % opts.length]; if (ui.node) ui.auditId = ui.node; renderChips(); toast(`Segment: ${ui.node ? ui.node + ' ' + nameOf(ui.node) : 'AUTO (by click position)'}`); },
         m: () => { const ts = META[ui.scenario].tasks.map(([t]) => t); ui.task = ts[(ts.indexOf(ui.task) + 1) % ts.length]; renderChips(); toast(`Command: ${ui.task}`); },

@@ -2,7 +2,7 @@
 
 Видео собирается **автоматически**: кнопка **▶ Play 3-min demo** (или клавиша `D`) запускает режиссёрский режим.
 Он сам переключает сцены, двигает камеру, отправляет команды, проводит атаки, аудит и показывает титры.
-Тебе нужно только читать текст. Длительность ровно **3:00**, озвучка — 355 слов, это спокойный темп (~120 слов в минуту), у каждой фразы есть запас по времени.
+Тебе нужно только читать текст. Длительность ровно **3:00**, озвучка — 351 слово, это спокойный темп (~120 слов в минуту), у каждой фразы есть запас по времени.
 
 ## Подготовка (5 минут)
 
@@ -54,13 +54,15 @@
 | **2:03** | Memo anatomy turns red: 413 MEMO_TOO_LARGE | Budgets are enforced, too: an oversized note is refused before anything is broadcast. |
 | **2:10** | Warehouse: three pickers drive to racks, lift totes, deliver to the conveyor; drone scans an aisle | The same core runs a warehouse. Pick orders are signed intents; robots fetch totes, and every pick and delivery is logged and anchored. Routes and order mix stay private — incidents stay provable. |
 | **2:30** | Greenhouse: irrigation, grow lights, roof vents, shade screen | And a greenhouse: irrigation, grow lights, roof vents and shade — a climate log for certification, without publishing the farm's agronomy. |
-| **2:44** | Outro card: what is new · honest limits · verify.py | Z-Swarm: private, replay-proof commands, a black box in 32 bytes, and audits that open one door — not the whole house. Today it runs on a local adapter; a testnet anchor and Tor are next. Thank you. |
+| **2:44** | Outro card: what is new · honest limits · verify.py | Z-Swarm: private, replay-proof commands, a black box in 32 bytes, and audits that open one door — not the whole house. A real journal root is already anchored on Zcash testnet. Thank you. |
 
 ## Шпаргалка: вопросы жюри
 
-**Is this on Zcash mainnet/testnet?** Not yet, and the UI says so (`LOCAL ADAPTER`). The memo format, Ed25519
-signatures, sequence numbers, Merkle commits and trial-decryption audit are real code with 49 tests. Next step:
-anchor one COMMIT root on testnet with a light-client wallet.
+**Is this on Zcash mainnet/testnet?** The live demo runs on a local adapter, and the UI says so (`LOCAL ADAPTER`),
+because it has to react in milliseconds. The bridge to the real network: the Front Door's journal root, signed by
+the device key, was sent as the memo of a real shielded testnet transaction (txid `bcf3f22b…ae009c8`, block
+4 761 886). `python verify.py anchors/B20C3F-R-2-bundle.json --anchor anchors/B20C3F-R-2-memo.txt` shows that the
+memo matches the journal. Next step: a light client inside the gateway that sends every COMMIT automatically.
 
 **Why a binary memo and 0xFF?** A memo starting with a byte ≥ 0xF5 is not valid UTF-8, so wallets treat it as data,
 not text. The layout is 13 B header + body + 64 B Ed25519 signature + zero padding = 512 B, always.

@@ -1,12 +1,10 @@
 # Z-Swarm: a black box for machines, private on Zcash
 
-> **Zcash Build Weekend · 19–20 Dec 2026** · track: **Records & Verification** (also Governance & Coordination)
->
-> Planes have a flight recorder that nobody on board can quietly edit. Smart homes, warehouse robots and
-> farms do not, and their commands are exactly what attackers and competitors want to read.
-> **Z-Swarm** sends every machine command as a **signed, replay-proof, fixed-size 512-byte shielded memo**,
-> anchors every device journal as a **32-byte Merkle root**, and gives auditors **one viewing key per room,
-> robot or sector**: an audit opens one door, not the whole house.
+> Planes have a flight recorder that nobody on board can quietly edit. Smart homes, warehouse robots and farms
+> do not, and their commands are exactly what attackers and competitors want to read. **Z-Swarm** sends every
+> machine command as a **signed, replay-proof, fixed-size 512-byte shielded memo**, anchors every device journal
+> as a **32-byte Merkle root**, and gives auditors **one viewing key per room, robot or sector**: an audit opens
+> one door, not the whole house. A real journal root is anchored in a **shielded Zcash testnet transaction**.
 
 ![Smart Home at dusk: signed commands fly through the Zcash pool](docs/home.jpg)
 
@@ -14,145 +12,189 @@
 |---|---|---|
 | ![audit](docs/audit.jpg) | ![warehouse](docs/warehouse.jpg) | ![greenhouse](docs/greenhouse.jpg) |
 
-## Run it (1 minute)
+## 1. Project and team
+
+| | |
+|---|---|
+| **Project** | Z-Swarm |
+| **Team** | Bagration-lab (solo) |
+| **Event** | Zcash Build Weekend, 19–20 Dec 2026 |
+| **Category** | Records & Verification |
+| **Challenge** | none |
+| **Demo video** | _link to the post in t.me/zcashkz/595 (added after upload)_ |
+| **License** | MIT (`LICENSE`); three.js r160 is MIT (`vendor/THREE_LICENSE`) |
+
+## 2. Problem and solution
+
+**Problem.** After an incident (a front door opened at night, a robot collision, a failed harvest) nobody can
+prove what the machines were told and what they did: logs live on the device and can be edited quietly. At the
+same time, commands and telemetry are sensitive: who unlocks the door and when, which orders a warehouse picks,
+how a farm waters its crops. Public blockchains would make the log tamper-evident but expose all of it.
+
+**Solution.** Two layers:
+
+* **Layer 1 (local, milliseconds):** devices act immediately and append every event to a journal
+  (flash) plus an append-only hash chain (secure element).
+* **Layer 2 (Zcash, seconds to minutes):** every command and every journal root travels as one fixed-size
+  512-byte shielded memo:
+  * `INTENT` (gateway → device): Ed25519-signed command with a sequence number and a sealed sensor snapshot;
+  * `COMMIT` (device → chain): leaf count + 32-byte SHA-256 Merkle root of the device journal.
+
+**What is new**
+
+1. **Selective audit mapped to physical space.** Each room, robot or greenhouse sector is its own key segment
+   (in Zcash terms, its own ZIP-32 account). The insurer gets the front door's viewing key and cannot decrypt the
+   bedroom: the key is tried on every chain record and fails (trial decryption, like a wallet scan).
+2. **A tamper-evident black box in 32 bytes.** Editing, deleting or re-anchoring the journal is detected and
+   localised to a leaf, including a "cover-up" where a compromised device signs a new root.
+3. **Commands you cannot replay or forge, inside the 512-byte budget.** Signatures are bound to mission and
+   segment; the device enforces the sequence number.
+4. **Read ≠ write.** A viewing key reads and verifies but cannot sign, so an auditor cannot frame the operator.
+
+**Who it helps.** Insurers and investigators (prove what happened at 02:14 without seeing the rest of the house),
+robot-fleet operators (private routes and order mix, provable incidents), farms (a climate log for certification
+without publishing agronomy).
+
+### How it uses Zcash
+
+* **Shielded memos as the transport.** The memo format is designed for the 512-byte Zcash memo field:
+
+  | Bytes | Field |
+  |---|---|
+  | 1 | `0xFF` (not valid UTF-8, so wallets treat the memo as binary data) |
+  | 1 · 1 · 4 · 4 · 2 | version · type (1 INTENT, 2 COMMIT) · sequence number · timestamp · body length |
+  | ≤ 435 | body: compact JSON (`{"t":"UNLOCK_DOOR",…,"tm":{sensors}}` or `{"n":leaves,"r":root}`) |
+  | 64 | Ed25519 signature over `DST ‖ mission ‖ segment ‖ header ‖ body` |
+  | rest | zero padding to exactly 512 bytes |
+
+  An oversized body is refused with `413 MEMO_TOO_LARGE` before any state changes.
+* **Viewing keys for selective audit:** one key per segment; the auditor sees only its segment's memos.
+* **Zcash as the public, tamper-evident anchor:** once a root is inside a shielded transaction, the device can
+  no longer rewrite its history unnoticed, and nobody without the key learns anything about the house.
+
+### Real Zcash testnet anchor
+
+A device-signed journal root of the Smart Home's **Front Door (segment R-2)** was sent from a normal wallet
+(Zkool 6.40.1) as the memo of a real **shielded Zcash testnet transaction**:
+
+| | |
+|---|---|
+| **txid** | [`bcf3f22be51ef422a0b88d7ab2ad41a2a39d468667d64d1d1832dbf80ae009c8`](https://testnet.zcashexplorer.app/transactions/bcf3f22be51ef422a0b88d7ab2ad41a2a39d468667d64d1d1832dbf80ae009c8) |
+| **block** | 4 761 886 (19 Dec 2026, 09:09 UTC) · shielded, tx version 6 (Zkool shows the Ironwood pool) |
+| **transfer** | 0.001 TAZ to the wallet's own address, fee 0.00002 TAZ |
+| **memo (305 of 512 bytes)** | `zswarm/1 anchor m=B20C3F s=R-2 q=5 n=4 r=a1935790…85254e k=d271b8fa…331d6d sig=32519…79f0d` |
+
+The memo is plain text (wallet UIs accept text memos) and carries the mission, segment, commit sequence, leaf
+count `n`, Merkle root `r`, the device public key `k` and an Ed25519 signature by that device over all of it
+(`DST = "z-swarm/v1/anchor\0"`). The full memo and the audit bundle of that mission are in `anchors/`:
+
+```bash
+python verify.py anchors/B20C3F-R-2-bundle.json --anchor anchors/B20C3F-R-2-memo.txt
+#   VERDICT          VERIFIED
+#   TESTNET ANCHOR   MATCHES: device signature OK, journal[:4] recomputes root a193579011d99d3d...
+```
+
+Change one character of the journal in the bundle and the anchor check fails. In the UI, panel **4 · Real Zcash
+testnet anchor** (key `Z`) prepares such a memo for any segment, and after you paste the txid it shows the
+recorded anchor with both checks (device signature, bundle recomputes the root). The explorer shows that the
+transaction exists and is fully shielded; the memo itself is readable only with the wallet's viewing key.
+
+## 3. Submitted version
+
+* Repository: _GitHub URL (added after the first push)_
+* Commit submitted for review: _full 40-character hash of the final commit_
+* Tag `pre-weekend` (commit `b3dba43`) holds the code exactly as it was before the event; every later commit
+  was made during the event (see section 5).
+
+## 4. Setup and testing
+
+Requirements: Python 3.10+, a browser with WebGL (Chrome recommended).
 
 ```bash
 pip install -r requirements.txt               # fastapi, uvicorn, cryptography
-python -m uvicorn backend:app --port 8000
-# open http://127.0.0.1:8000
+python -m uvicorn backend:app --port 8000     # Windows: double-click run_windows.bat
+# open http://127.0.0.1:8000     (?lowfx on weak GPUs, ?2d forces the 2D fallback)
 ```
 
-* No build step. three.js is vendored in `vendor/` (MIT) and the page falls back to a CDN, then to a 2D canvas.
-* **Scripted 3-minute demo:** press **▶ Play 3-min demo** (or `D`). Open `http://127.0.0.1:8000/prompter`
-  in a second window for the synced narration (teleprompter). `?lowfx` disables shadows on weak GPUs.
-* Tests (server running; they reset the demo): `python smoke_test.py` → 49 checks.
-* Offline verification: press **Export audit bundle** (`E`), then `python verify.py zswarm-audit-<mission>-R-2.json`.
+* **Scripted 3-minute demo:** press **▶ Play 3-min demo** (`D`); open `http://127.0.0.1:8000/prompter` in a
+  second window for the synced narration.
+* **Tests** (server running; they reset the demo): `python smoke_test.py` → 55 checks (memo format, signatures,
+  trial decryption, Merkle, attacks, all three scenes, testnet anchor memo).
+* **Offline verification:** press **Export audit bundle** (`E`), then `python verify.py zswarm-audit-<mission>-R-2.json`
+  (exit code 0 = VERIFIED, 2 = TAMPERED / HISTORY_REWRITE). The testnet anchor check is shown above.
 
-## What is new
-
-1. **Selective audit mapped to physical space.** Each room, robot or greenhouse sector is its own key segment
-   (in Zcash terms, its own ZIP-32 account). The insurer gets the front door's viewing key and literally cannot
-   decrypt the bedroom: the key is tried on every chain record and fails.
-2. **A tamper-evident black box in 32 bytes.** Every device event is a leaf in an append-only journal. After each
-   event the device anchors `(leaf count, SHA-256 Merkle root)` in a memo. Editing, deleting or re-anchoring the
-   journal is detected and localised to a leaf.
-3. **Commands you can't replay or forge, within the 512-byte budget.** Intents are Ed25519-signed by the gateway,
-   bound to mission + segment, and carry a sequence number the device enforces.
-4. **Read ≠ write.** A viewing key reads and verifies but cannot sign, so an auditor cannot frame the operator.
-
-## Two layers
-
-```
- LAYER 1 · local, milliseconds                    LAYER 2 · Zcash, seconds to minutes
- ─────────────────────────────                    ───────────────────────────────────────────────
- lights, TV, curtains, window, vacuum,            one shielded memo per message, always 512 bytes:
- smart lock, hood / pickers, drone /                • INTENT  gateway → device   signed command + sensor snapshot
- irrigation, grow lights, vents, shade              • COMMIT  device  → chain    leaf count + 32-byte Merkle root
-          │
-          └─ device journal (flash) + append-only hash chain (secure element) ──► COMMIT after every event
-```
-
-Real-time control never waits for a block (~75 s). Zcash carries intents and anchors the journal.
-
-## The 512-byte memo
-
-| Bytes | Field |
+| Try in the UI | What happens |
 |---|---|
-| 1 | `0xFF`: not valid UTF-8, so wallets treat the memo as binary data, not text |
-| 1 | version (`1`) |
-| 1 | type (`1` INTENT, `2` COMMIT) |
-| 4 | sequence number (device rejects `seq ≤ last accepted`) |
-| 4 | timestamp |
-| 2 | body length |
-| ≤ 435 | body: compact JSON (`{"t":"UNLOCK_DOOR","x":..,"y":..,"tm":{sensor snapshot}}` or `{"n":leaves,"r":root}`) |
-| 64 | Ed25519 signature over `DST ‖ mission ‖ segment ‖ header ‖ body` |
-| rest | zero padding to exactly 512 bytes |
+| click a room / rack / sector | a signed command is sent; the device acts (light, TV, curtains, window, vacuum, lock, hood · pick order, aisle scan · irrigation, grow lights, vents, shade) |
+| **Audit** (`A`) | one viewing key opens only its segment, verifies signatures, checks the journal against every anchored root |
+| **Cover-up** (`U`) | a compromised device erases the 02:14 unlock and anchors a validly signed new root → `HISTORY REWRITE` |
+| **Replay** (`P`) | an old signed `UNLOCK_DOOR` is sent again → rejected by sequence number, the door stays locked |
+| **Forge** (`F`) | someone with only a viewing key plants a commit → ignored, bad signature |
+| **Overflow** (`X`) | an oversized memo → `413 MEMO_TOO_LARGE`, nothing is published |
+| **Testnet anchor** (`Z`) | commit the segment now and get the signed memo for a real testnet transaction |
 
-An oversized body is refused with **HTTP 413 `MEMO_TOO_LARGE`** before any state changes. The demo shows it with a
-Cyrillic + emoji note, because the budget counts bytes, not characters.
+## 5. Existing work and AI
 
-## What the chain sees vs what the owner sees
+**Built before the event (tag `pre-weekend`):** the whole interactive demo: FastAPI backend with the 512-byte
+memo format, Ed25519 signatures and sequence numbers, the note-encryption model with trial decryption, Merkle
+commits, the attacks and the audit; three 3D scenes (Smart Home, Warehouse, Greenhouse); the director mode and
+teleprompter; `verify.py`; the smoke test; the docs.
 
-* **Observer view:** every record is the same size (32-byte ephemeral key + 528-byte ciphertext). No type, no
-  recipient, no length.
-* **Owner view:** the hub's own knowledge: which segment, which command, how many bytes of the 512 are used.
+**Built during the event (commits after `pre-weekend`):**
+* the real Zcash testnet anchor: device-signed text anchor memo, `POST /api/anchor/{rid}` + txid recording
+  (`anchors/testnet_anchors.json`), `GET /api/anchors` with re-verification, UI panel 4 and the header badge,
+  `verify.py --anchor`, 6 new tests; the testnet wallet setup and the transaction above;
+* `run_windows.bat`, this README in the organizers' template, the demo video.
 
-**Note-encryption model.** In this MVP each record is sealed to the segment's viewing key with ephemeral X25519,
-a BLAKE2b-256 KDF and ChaCha20-Poly1305 with a zero nonce (the key is unique per note). This models
-Orchard note encryption, which uses the same pattern on the Pallas curve. Auditors find their records by
-**trial decryption**, like a Zcash wallet scanning the chain.
+**My role:** the idea (an aviation-style black box for machines on Zcash), choice of use cases and attacks,
+product and design decisions, testing every scene, the testnet wallet and transaction, the demo story, the video
+and its narration.
 
-## Keys (per mission, HKDF from one seed)
+**AI assistance.** Most of the code was generated with AI and then reviewed, run and tested by me:
+* a first prototype (backend, `index.html`, a 3D scene) was made with an AI coding assistant before the event;
+* Claude (Anthropic) wrote the rewrite: the crypto core in `backend.py` (memo format, Ed25519, sequence numbers,
+  X25519 + ChaCha20-Poly1305 note model, HKDF keys, attacks, audit, testnet anchor), the 3D scenes (`scene*.js`),
+  `index.html`, `director.js`, `prompter.html`, `verify.py`, `smoke_test.py` and the documentation, and helped
+  set up the testnet wallet.
 
-| Key | Holder | Can |
-|---|---|---|
-| segment viewing key (X25519) | device + auditor of that segment | decrypt that segment's memos only |
-| device signing key (Ed25519) | device secure element | sign COMMITs |
-| gateway signing key (Ed25519) | owner / fleet gateway | sign INTENTs |
+**Libraries:** FastAPI (MIT), Uvicorn (BSD-3), cryptography (Apache-2.0 / BSD), three.js r160 (MIT, vendored).
+No code was copied from other projects.
 
-## Attacks you can run in the UI
+## 6. Privacy and limitations
 
-| Button | What happens | Result |
-|---|---|---|
-| **Tamper** (`T`) | a journal entry is rewritten in flash | audit: `TAMPERED`, suspect leaf shown |
-| **Cover-up** (`U`) | compromised device erases the 02:14 unlock and anchors a new, validly signed root | audit: `HISTORY REWRITE`; the signed intent is on the chain but missing from the journal |
-| **Replay** (`P`) | an old signed `UNLOCK_DOOR` memo is sent again | device: `REPLAY REJECTED`, door stays locked, rejection is logged |
-| **Forge commit** (`F`) | someone with only a viewing key plants a commit | ignored: bad signature, audit stays `VERIFIED` |
-| **Overflow 413** (`X`) | memo body larger than 435 bytes | `413 MEMO_TOO_LARGE`, nothing published |
+**What stays private:** commands, telemetry, journal roots, which device a record belongs to, its type and its
+length. Every record on the demo chain has the same size (32-byte ephemeral key + 528-byte ciphertext). An
+auditor sees only the segment whose viewing key it holds and cannot sign anything. The testnet anchor is a
+shielded self-send: the explorer shows no addresses, amounts or memo.
 
-Merkle details: SHA-256 with RFC 6962-style domain separation (`0x00‖leaf`, `0x01‖left‖right`). The commit
-carries the leaf count, which closes the duplicate-last-leaf ambiguity (CVE-2012-2459); the smoke test shows it.
+**Known limitations**
+* The interactive demo runs on a **local chain adapter** (records in memory) so it reacts in milliseconds
+  without a faucet. The bridge to the real network today is the testnet anchor above, sent manually from a
+  wallet; broadcasting every memo automatically (light-client integration) is future work.
+* The testnet anchor is a **text** memo; the binary 512-byte format is used on the local chain.
+* The note encryption on the local chain is a **model** of Orchard's (X25519 instead of Pallas). The memo
+  format, signatures, sequence numbers, Merkle commits and the trial-decryption audit are real, tested code.
+* **IP privacy:** Zcash hides sender, receiver, amount and memo, not the network address or timing. Production
+  needs Tor or a mixnet, batching and cover traffic.
+* The **secure element is emulated**; keys live in process memory, derived per mission with HKDF.
+* A device that lies **before** hashing (false sensor data) is out of scope: it needs attested sensors.
+* A UFVK reveals its whole account, so selective audit comes from **segmentation** (one account per segment).
+* Blocks take about 75 s, so real-time control stays local; Zcash carries intents and journal anchors.
+* No secrets are in this repository. The audit bundle in `anchors/` contains the demo mission's R-2 viewing key
+  on purpose: that is what an auditor receives.
 
-## Use cases
-
-* **Smart Home:** Living Room (light, TV, curtains, robot vacuum), Front Door (smart lock, porch light),
-  Bedroom (light, curtains, window), Kitchen (light, extractor hood). Story: *who unlocked the door at 02:14?*
-* **Warehouse Robotics:** three picking robots and a scout drone. `PICK_ORDER` sends a robot along the aisles to
-  a rack bay, it lifts a tote, delivers it to the packing conveyor and docks. `SCAN_AISLE` flies the drone along
-  an aisle. Every PICKED / DELIVERED / SCANNED event is logged and anchored. Routes and order mix stay private.
-* **Smart Greenhouse:** four crop sectors with drip irrigation, LED grow lights, roof vents and a shade screen.
-  The sensor snapshot is sealed inside each command: a climate log for certification without publishing agronomy.
-
-## Honest limitations
-
-* **No live chain yet.** The chain is a local adapter in memory. Nothing is broadcast to mainnet or testnet.
-  `ZCASH_RPC_URL` (+ optional `ZCASH_RPC_USER` / `ZCASH_RPC_PASSWORD`) only probes a node read-only.
-* **The note encryption is a model** (X25519 instead of Pallas). The memo format, signatures, sequence numbers,
-  Merkle commits and trial-decryption audit are real and tested.
-* **IP privacy needs Tor or a mixnet.** Zcash hides sender, receiver, amount and memo, not the network address.
-  Transaction timing can reveal activity cadence; batching and cover traffic are future work.
-* **The secure element is emulated.** A device that lies before hashing (bad sensor data) is out of scope; it
-  needs attested sensors or cross-checks.
-* **A UFVK reveals its whole account.** Selective audit therefore comes from segmentation (one account per
-  segment), not from "show only Tuesday" inside one key.
+More: `THREAT_MODEL.md` (attacker → defence → what the UI shows), `DEMO_SCRIPT.md` (video guide and narration).
 
 ## Files
 
 ```
-backend.py           FastAPI: memo format, signatures, note model, Merkle, attacks, audit, export, 3 simulations
-verify.py            independent offline verifier for an exported audit bundle
-index.html           UI: observer / owner views, 512-cell memo anatomy, audit, attacks, cinematic + director mode
-director.js          the scripted 3-minute video (actions + narration, one timeline)
+backend.py           FastAPI: memo format, signatures, note model, Merkle, attacks, audit, export, testnet anchor
+verify.py            independent offline verifier (audit bundle + optional testnet anchor memo)
+index.html           UI: observer / owner views, memo anatomy, audit, attacks, testnet anchor panel, director mode
+director.js          the scripted 3-minute video (actions + narration on one timeline)
 prompter.html        teleprompter window synced with the director
-scene3d.js           stage: sky, day/night, Zcash pool, packet flights, camera director
-scene_home.js · scene_warehouse.js · scene_greenhouse.js · scene_kit.js     the three worlds + shared helpers
-smoke_test.py        49 end-to-end checks
-THREAT_MODEL.md      attacker → defence → what the UI shows
-DEMO_SCRIPT.md       recording guide (RU) + English narration
+scene3d.js · scene_kit.js · scene_home.js · scene_warehouse.js · scene_greenhouse.js     3D stage and worlds
+smoke_test.py        55 end-to-end checks
+anchors/             the testnet anchor: memo, audit bundle, txid record
+run_windows.bat      install + start on Windows
 ```
-
-## Built before / during the weekend
-
-The rules allow bringing an existing project. Z-Swarm was written before the event. The git tag `pre-weekend`
-holds that pre-event code exactly as it was on 18 Dec 2026; it was committed when the event opened (git was
-set up only then). Every commit after that tag was made during the weekend.
-
-## Next steps
-
-One real anchor on Zcash testnet (send a COMMIT root as a memo with a light-client wallet), Tor transport,
-batching commits per time window, a hardware secure element on an MCU, and k-of-n (FROST) approval for critical
-commands such as a night-time `UNLOCK_DOOR`.
-
-## License
-
-MIT (see `LICENSE`). three.js is MIT, © three.js authors (`vendor/THREE_LICENSE`).

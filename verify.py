@@ -8,13 +8,18 @@ It re-implements the published format from scratch and does not import backend.p
   3. verifies signatures: intents against the gateway key, commits against the device key, both bound to
      mission and segment;
   4. recomputes the journal's SHA-256 Merkle root (0x00 leaf, 0x01 node) for every anchored commit;
-  5. checks that every signed intent on the chain is still present in the device journal.
+  5. checks that every signed intent on the chain is still present in the device journal;
+  6. with --anchor: checks a Zcash TESTNET anchor memo (the text read from the real transaction with the
+     wallet's viewing key) - device signature, same mission/segment/key, and the journal recomputes its root.
 
 Usage:  python verify.py zswarm-audit-<mission>-R-2.json      (exit code 0 = VERIFIED, 2 = not verified)
+        python verify.py anchors/<mission>-R-2-bundle.json --anchor anchors/<mission>-R-2-memo.txt
+        (--anchor also accepts the memo text itself, or "bundle" to use the memo stored in the bundle)
 Needs:  pip install cryptography
 """
 import hashlib
 import json
+import os
 import re
 import struct
 import sys
@@ -27,6 +32,8 @@ from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 HDR = struct.Struct(">BBBIIH")
 DST = b"z-swarm/v1/memo-sig\x00"
 PERSON = b"ZSwarm_NoteKDF__"
+ANCHOR_DST = b"z-swarm/v1/anchor\x00"
+ANCHOR_RE = re.compile(r"^zswarm/1 anchor m=([0-9A-F]{6}) s=(R-[1-4]) q=(\d+) n=(\d+) r=([0-9a-f]{64}) k=([0-9a-f]{64}) sig=([0-9a-f]{128})$")
 
 
 def open_note(rec, ivk):
@@ -98,12 +105,44 @@ def verify(bundle):
     }
 
 
+def check_anchor(bundle, text):
+    """Testnet anchor memo vs bundle: signature by the device key, and the journal recomputes the root."""
+    m = ANCHOR_RE.match(text.strip())
+    if not m:
+        return {"ok": False, "why": "not a zswarm/1 anchor memo"}
+    mission, seg, seq, n, root, pk, sig = m.groups()
+    n = int(n)
+    msg = ANCHOR_DST + f"{mission}\x00{seg}\x00{seq}\x00{n}\x00".encode() + bytes.fromhex(root)
+    try:
+        Ed25519PublicKey.from_public_bytes(bytes.fromhex(pk)).verify(bytes.fromhex(sig), msg)
+    except InvalidSignature:
+        return {"ok": False, "why": "bad device signature on the memo"}
+    if (mission, seg) != (bundle["mission"], bundle["segment"]):
+        return {"ok": False, "why": f"memo is for {mission}/{seg}, bundle is {bundle['mission']}/{bundle['segment']}"}
+    if pk != bundle["node_pubkey"]:
+        return {"ok": False, "why": "memo signed by a different device key"}
+    j = bundle["journal"]
+    if n > len(j) or merkle_root(j[:n]) != root:
+        return {"ok": False, "why": f"journal does not recompute the anchored root (n={n})"}
+    return {"ok": True, "why": f"device signature OK, journal[:{n}] recomputes root {root[:16]}...", "n": n, "seq": int(seq)}
+
+
 def main():
-    if len(sys.argv) != 2:
+    args = sys.argv[1:]
+    anchor = None
+    if "--anchor" in args:
+        i = args.index("--anchor")
+        if i + 1 >= len(args):
+            print(__doc__)
+            sys.exit(1)
+        anchor = args[i + 1]
+        del args[i:i + 2]
+    if len(args) != 1:
         print(__doc__)
         sys.exit(1)
-    with open(sys.argv[1], encoding="utf-8") as f:
-        r = verify(json.load(f))
+    with open(args[0], encoding="utf-8") as f:
+        bundle = json.load(f)
+    r = verify(bundle)
     print(f"Segment {r['segment']} · mission {r['mission']}")
     print(f"  chain records         {r['chain_records']}  (opened with this viewing key: {r['opened_with_this_key']}, sealed: {r['sealed']})")
     print(f"  anchored roots        {r['commits_checked'] - r['commits_failed']}/{r['commits_checked']} match the journal")
@@ -111,7 +150,19 @@ def main():
     for seq, task in r["intents_missing_from_journal"]:
         print(f"  MISSING from journal  intent #{seq} {task} is signed on the chain but absent from the device journal")
     print(f"  VERDICT               {r['verdict']}")
-    sys.exit(0 if r["verdict"] == "VERIFIED" else 2)
+    ok = r["verdict"] == "VERIFIED"
+    if anchor is not None:
+        if anchor == "bundle":
+            text = bundle.get("anchor_memo", "")
+        elif os.path.isfile(anchor):
+            with open(anchor, encoding="utf-8") as f:
+                text = f.read()
+        else:
+            text = anchor
+        a = check_anchor(bundle, text)
+        print(f"  TESTNET ANCHOR        {'MATCHES' if a['ok'] else 'FAILS'}: {a['why']}")
+        ok = ok and a["ok"]
+    sys.exit(0 if ok else 2)
 
 
 if __name__ == "__main__":

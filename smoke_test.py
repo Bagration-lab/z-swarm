@@ -3,12 +3,16 @@
 End-to-end smoke test for Z-Swarm. Start the server first, then:  python smoke_test.py [http://127.0.0.1:8000]
 It resets the demo state. Unit checks import backend.py and verify.py from this folder.
 """
+import asyncio
 import json
+import os
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
 
+os.environ["ZSWARM_ANCHOR_DIR"] = tempfile.mkdtemp(prefix="zswarm-anchor-test-")   # never touch ./anchors
 import backend as B
 import verify as V
 
@@ -161,6 +165,25 @@ for task, key, want in [("IRRIGATE", "soil", None), ("TOGGLE_GROW_LIGHTS", "grow
     check(st == 200 and (v > soil0 if want is None else v == want), f"{task} -> {key}={v}")
 st, a = call("GET", "/api/audit/R-1")
 check(a["verdict"] == "VERIFIED" and "tm" in a["decrypted_events"][0]["body"], "sensor snapshot is sealed inside each command memo")
+
+# ---------------------------------------------------------------------------------------------
+print("\n[6] Zcash testnet anchor memo (unit, temp folder)")
+B.WORLD.reset("home")
+for t in ("UNLOCK_DOOR", "LOCK_DOOR"):
+    B.WORLD.log("R-2", f"{int(time.time())}|INTENT|seq=0|{t}|test")
+prep = asyncio.run(B.prepare_anchor("R-2"))
+chk = B.check_anchor_memo(prep["memo"])
+check(prep["bytes"] <= 512 and prep["memo"].isascii(), f"anchor memo is plain ASCII text, {prep['bytes']} B <= 512 B")
+check(chk["sig_ok"] and chk["n"] == 2 and chk["root"] == prep["root"], "anchor memo carries n + root, signed by the device key")
+bad = prep["memo"].replace(" n=2 ", " n=1 ")
+check(not B.check_anchor_memo(bad)["sig_ok"], "editing n inside the memo breaks the device signature")
+rec = asyncio.run(B.record_anchor_txid("R-2", B.TxidRequest(txid="ab" * 32)))
+lst = asyncio.run(B.list_anchors())["anchors"]
+check(rec["ok"] and lst and lst[-1]["sig_ok"] and lst[-1]["bundle_ok"], "txid recorded; saved bundle recomputes the anchored root")
+bundle = json.load(open(os.path.join(os.environ["ZSWARM_ANCHOR_DIR"], os.path.basename(prep["bundle"])), encoding="utf-8"))
+check(V.check_anchor(bundle, prep["memo"])["ok"], "verify.py --anchor: MATCHES on the untouched bundle")
+bundle["journal"][0] = bundle["journal"][0].replace("UNLOCK", "LOCK")
+check(not V.check_anchor(bundle, prep["memo"])["ok"], "verify.py --anchor: FAILS once the journal is edited")
 
 call("POST", "/api/scenario/home")
 print(f"\n{'ALL ' if not failed else ''}{passed} CHECKS PASSED" + (f", {failed} FAILED" if failed else "") + " · demo reset to Smart Home")

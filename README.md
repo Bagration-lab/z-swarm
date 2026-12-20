@@ -149,7 +149,8 @@
 
 - **Configuration requirements:** none. Optional: `ZCASH_RPC_URL` (+ `ZCASH_RPC_USER` / `ZCASH_RPC_PASSWORD`)
   only probes a node read-only; `ZSWARM_ANCHOR_DIR` moves the `anchors/` folder. URL options: `?lowfx` (no
-  shadows on weak GPUs), `?2d` (2D fallback), `?director` (start the scripted demo on load).
+  shadows on weak GPUs), `?2d` (2D fallback), `?director` (start the scripted demo on load), `?proof` (full-screen
+  card with the recorded testnet anchor, checked live).
 - **Commands to run the project:**
   ```bash
   python -m uvicorn backend:app --port 8000      # Windows: double-click run_windows.bat
@@ -252,7 +253,9 @@ the recording mode, this README and the demo video.
   set up the testnet wallet and recorded the demo video.
 
 **Demo video.** A screen recording of the app's own scripted director mode (`▶ Play 3-min demo`) running live in
-Chrome on my laptop, only trimmed. The English narration is a synthetic voice:
+Chrome on my laptop, plus a 14-second real-network part recorded the same way: the testnet explorer page of the
+anchor transaction, Zkool's *Memos* tab with the decrypted memo, and the app's proof card (`?proof`), which checks
+the recorded anchor live. The English narration is a synthetic voice:
 [Piper TTS](https://github.com/rhasspy/piper) (GPL-3.0) with its LibriTTS voice, trained on the LibriTTS corpus by
 Zen et al. (CC BY 4.0, <https://www.openslr.org/60/>). The narration text is `NARRATION` in `director.js`.
 

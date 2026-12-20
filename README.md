@@ -17,7 +17,7 @@
 | **Event** | Zcash Build Weekend, 19–20 Dec 2026 |
 | **Category** | Records & Verification (History & Provenance Tracking · Selective Disclosure · Proof of Integrity) |
 | **Challenge** | none |
-| **Demo video** | _link to the post in t.me/zcashkz/595 (added after upload)_ |
+| **Demo video** | posted in the Zcash KZ *Submission* topic: <https://t.me/zcashkz/595> (3 min, English) |
 | **Repository** | <https://github.com/Bagration-lab/z-swarm> |
 | **License** | MIT (`LICENSE`); three.js r160 is MIT (`vendor/THREE_LICENSE`) |
 
